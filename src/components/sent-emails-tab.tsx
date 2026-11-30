@@ -4,11 +4,10 @@ import { useEffect, useMemo, useState } from "react";
 import {
   applySentEmailFilters,
   computeSentEmailStats,
-  type SentEmailListRow,
   type SentEmailRow,
 } from "@/lib/sent-emails";
 
-const PAGE = 200;
+const PAGE = 50;
 
 function fmtDateTime(iso: string | null) {
   if (!iso) return "–";
@@ -32,7 +31,7 @@ export function SentEmailsTab({ userId, studentName }: { userId: string; student
   const [unique, setUnique] = useState(true);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const [visible, setVisible] = useState(PAGE);
+  const [page, setPage] = useState(0);
   const [openId, setOpenId] = useState<string | null>(null);
   const [bodies, setBodies] = useState<Record<string, string | null>>({});
   const [bodyError, setBodyError] = useState<Record<string, string>>({});
@@ -57,10 +56,18 @@ export function SentEmailsTab({ userId, studentName }: { userId: string; student
   const stats = useMemo(() => computeSentEmailStats(emails || []), [emails]);
   const filters = useMemo(() => ({ q: search, unique, from: from || undefined, to: to || undefined }), [search, unique, from, to]);
   const filtered = useMemo(() => applySentEmailFilters(emails || [], filters), [emails, filters]);
-  const duplicates = stats.total - stats.uniqueCompanies;
   const filterActive = !!(search.trim() || from || to);
 
-  useEffect(() => setVisible(PAGE), [filters]);
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE));
+  const pageStart = page * PAGE;
+  const pageRows = filtered.slice(pageStart, pageStart + PAGE);
+
+  useEffect(() => setPage(0), [filters]);
+
+  function goToPage(p: number) {
+    setPage(p);
+    setOpenId(null);
+  }
 
   async function toggleRow(id: string) {
     if (openId === id) {
@@ -132,12 +139,6 @@ export function SentEmailsTab({ userId, studentName }: { userId: string; student
           <div className="text-[11px] text-gray-500 mt-0.5">Zeitraum (erste bis letzte Mail)</div>
         </div>
       </div>
-      {duplicates > 0 && (
-        <div className="p-3 rounded-xl text-xs bg-amber-50 text-amber-800 border border-amber-100">
-          {duplicates.toLocaleString("de-DE")} Mails gingen an eine Firma, die schon vorher angeschrieben wurde.
-          {unique ? " Sie sind ausgeblendet, angezeigt wird nur die erste Mail pro Firma." : ""}
-        </div>
-      )}
 
       {/* ── Filter ── */}
       <div className="p-3 rounded-xl border border-gray-100 bg-gray-50/60 space-y-2">
@@ -208,7 +209,7 @@ export function SentEmailsTab({ userId, studentName }: { userId: string; student
               </tr>
             </thead>
             <tbody>
-              {filtered.slice(0, visible).map((m) => (
+              {pageRows.map((m) => (
                 <SentEmailRowView
                   key={m.id}
                   mail={m}
@@ -221,13 +222,27 @@ export function SentEmailsTab({ userId, studentName }: { userId: string; student
               ))}
             </tbody>
           </table>
-          {filtered.length > visible && (
-            <button
-              onClick={() => setVisible((v) => v + PAGE)}
-              className="w-full py-2.5 text-sm text-blue-600 hover:bg-blue-50 border-t border-gray-100"
-            >
-              Weitere {Math.min(PAGE, filtered.length - visible)} anzeigen ({filtered.length - visible} übrig)
-            </button>
+          {pageCount > 1 && (
+            <div className="flex items-center justify-between gap-2 px-3 py-2 border-t border-gray-100 bg-gray-50/60">
+              <button
+                onClick={() => goToPage(page - 1)}
+                disabled={page === 0}
+                className="px-3 py-1.5 text-sm font-medium rounded-lg text-blue-600 hover:bg-blue-50 disabled:text-gray-300 disabled:hover:bg-transparent"
+              >
+                ← Vorherige 50
+              </button>
+              <span className="text-xs text-gray-500">
+                {(pageStart + 1).toLocaleString("de-DE")}–{(pageStart + pageRows.length).toLocaleString("de-DE")} von{" "}
+                {filtered.length.toLocaleString("de-DE")}
+              </span>
+              <button
+                onClick={() => goToPage(page + 1)}
+                disabled={page >= pageCount - 1}
+                className="px-3 py-1.5 text-sm font-medium rounded-lg text-blue-600 hover:bg-blue-50 disabled:text-gray-300 disabled:hover:bg-transparent"
+              >
+                Nächste 50 →
+              </button>
+            </div>
           )}
         </div>
       )}
@@ -243,7 +258,7 @@ function SentEmailRowView({
   bodyLoaded,
   bodyError,
 }: {
-  mail: SentEmailListRow;
+  mail: SentEmailRow;
   open: boolean;
   onToggle: () => void;
   body: string | null | undefined;
@@ -258,17 +273,7 @@ function SentEmailRowView({
       >
         <td className="px-3 py-2 text-xs text-gray-500 whitespace-nowrap">{fmtDateTime(mail.sent_at)}</td>
         <td className="px-3 py-2 min-w-0">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span className="font-medium text-gray-800 truncate">{mail.company_name || "–"}</span>
-            {mail.mailsToCompany > 1 && (
-              <span
-                title={`Insgesamt ${mail.mailsToCompany} Mails an diese Firma`}
-                className="shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-amber-100 text-amber-700"
-              >
-                {mail.mailsToCompany}×
-              </span>
-            )}
-          </div>
+          <div className="font-medium text-gray-800 truncate">{mail.company_name || "–"}</div>
           <div className="text-xs text-gray-400 truncate">
             {mail.recipient_name ? `${mail.recipient_name} · ` : ""}
             {mail.recipient_email || "–"}

@@ -11,9 +11,6 @@ export interface SentEmailRow {
   error_message: string | null;
 }
 
-/** A row as shown in the list: `mailsToCompany` = how many mails went to that company in total. */
-export type SentEmailListRow = SentEmailRow & { mailsToCompany: number };
-
 export interface SentEmailFilters {
   /** Search over company name and recipient e-mail. */
   q?: string;
@@ -61,27 +58,17 @@ function byTimeAsc(a: SentEmailRow, b: SentEmailRow) {
  * "unique" keeps only the very first mail ever sent to each company (decided
  * before search/date filters, so later mails never show up).
  */
-export function applySentEmailFilters(rows: SentEmailRow[], f: SentEmailFilters): SentEmailListRow[] {
-  const asc = [...rows].sort(byTimeAsc);
+export function applySentEmailFilters(rows: SentEmailRow[], f: SentEmailFilters): SentEmailRow[] {
+  let list = [...rows].sort(byTimeAsc);
 
-  const perCompany = new Map<string, number>();
-  for (const r of asc) {
-    const k = companyKey(r);
-    perCompany.set(k, (perCompany.get(k) || 0) + 1);
-  }
-
-  let list: SentEmailListRow[];
   if (f.unique) {
     const seen = new Set<string>();
-    list = [];
-    for (const r of asc) {
+    list = list.filter((r) => {
       const k = companyKey(r);
-      if (seen.has(k)) continue;
+      if (seen.has(k)) return false;
       seen.add(k);
-      list.push({ ...r, mailsToCompany: perCompany.get(k) || 1 });
-    }
-  } else {
-    list = asc.map((r) => ({ ...r, mailsToCompany: perCompany.get(companyKey(r)) || 1 }));
+      return true;
+    });
   }
 
   const q = (f.q || "").trim().toLowerCase();

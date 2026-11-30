@@ -36,10 +36,9 @@ export async function GET(request: Request) {
       { header: "Empfaenger", key: "recipient_name", width: 26 },
       { header: "E-Mail", key: "recipient_email", width: 36 },
       { header: "Betreff", key: "subject", width: 60 },
-      { header: "Mails an diese Firma", key: "mailsToCompany", width: 20 },
     ];
     ws.getRow(1).font = { bold: true };
-    ws.autoFilter = { from: "A1", to: "F1" };
+    ws.autoFilter = { from: "A1", to: "E1" };
 
     for (const r of rows) {
       ws.addRow({
@@ -49,7 +48,6 @@ export async function GET(request: Request) {
         recipient_name: r.recipient_name || "",
         recipient_email: r.recipient_email || "",
         subject: r.subject || "",
-        mailsToCompany: r.mailsToCompany,
       });
     }
 
