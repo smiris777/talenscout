@@ -3,6 +3,7 @@
 import React, { useState, useMemo, useEffect, useCallback } from "react";
 import { Input } from "@/components/ui/input";
 import { SourceStats } from "@/components/source-stats";
+import { SentEmailsTab } from "@/components/sent-emails-tab";
 import {
   Select,
   SelectContent,
@@ -364,6 +365,7 @@ export function AdminDashboard() {
   const [formMessage, setFormMessage] = useState("");
   const [loadingEdit, setLoadingEdit] = useState(false);
   const [studentStats, setStudentStats] = useState<Record<string, any> | null>(null);
+  const [detailTab, setDetailTab] = useState<"profil" | "mails">("profil");
 
   const fetchData = useCallback(async () => {
     try {
@@ -601,6 +603,7 @@ export function AdminDashboard() {
   async function openEditModal(azubi: AdminAzubi) {
     setLoadingEdit(true);
     setEditModal({ mode: "edit", engineId: azubi.id, userId: azubi.user_id || undefined });
+    setDetailTab("profil");
     setFormMessage("");
     setStudentStats(null);
     try {
@@ -638,6 +641,7 @@ export function AdminDashboard() {
 
   function openCreateModal() {
     setEditModal({ mode: "create" });
+    setDetailTab("profil");
     setForm(emptyForm);
     setFormMessage("");
     setStudentStats(null);
@@ -2638,7 +2642,7 @@ export function AdminDashboard() {
       {editModal && (
         <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex justify-end z-50" onClick={() => setEditModal(null)}>
           <div
-            className="w-full max-w-2xl bg-white h-full overflow-y-auto shadow-2xl animate-in slide-in-from-right"
+            className={`w-full ${detailTab === "mails" ? "max-w-4xl" : "max-w-2xl"} bg-white h-full overflow-y-auto shadow-2xl animate-in slide-in-from-right`}
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
@@ -2661,8 +2665,32 @@ export function AdminDashboard() {
               </button>
             </div>
 
+            {/* Detail-Tabs (edit mode only) */}
+            {editModal.mode === "edit" && editModal.userId && !loadingEdit && (
+              <div className="px-6 pt-4 flex gap-1 border-b border-gray-100">
+                {([
+                  { key: "profil", label: "Profil" },
+                  { key: "mails", label: "Gesendete Mails" },
+                ] as const).map((t) => (
+                  <button
+                    key={t.key}
+                    onClick={() => setDetailTab(t.key)}
+                    className={`px-4 py-2 text-sm font-medium -mb-px border-b-2 transition-colors ${
+                      detailTab === t.key
+                        ? "border-blue-600 text-blue-600"
+                        : "border-transparent text-gray-400 hover:text-gray-600"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
             <div className="px-6 py-5 space-y-5">
-              {loadingEdit ? (
+              {detailTab === "mails" && editModal.mode === "edit" && editModal.userId && !loadingEdit ? (
+                <SentEmailsTab userId={editModal.userId} studentName={form.namen} />
+              ) : loadingEdit ? (
                 <div className="py-20 text-center">
                   <div className="w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full animate-spin mx-auto" />
                   <p className="text-sm text-gray-400 mt-3">Daten werden geladen...</p>
@@ -2868,7 +2896,7 @@ export function AdminDashboard() {
             </div>
 
             {/* Footer */}
-            {!loadingEdit && (
+            {!loadingEdit && detailTab === "profil" && (
               <div className="sticky bottom-0 bg-white/95 backdrop-blur-sm border-t border-gray-100 px-6 py-4 flex gap-3 justify-between items-center">
                 <div className="flex gap-2">
                   {editModal?.mode === "edit" && (

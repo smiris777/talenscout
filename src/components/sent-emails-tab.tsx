@@ -1,0 +1,243 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import {
+  computeSentEmailStats,
+  filterSentEmails,
+  type SentEmailRow,
+} from "@/lib/sent-emails";
+
+const PAGE = 200;
+
+function fmtDateTime(iso: string | null) {
+  if (!iso) return "–";
+  return new Date(iso).toLocaleString("de-DE", {
+    timeZone: "Europe/Berlin",
+    day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit",
+  });
+}
+
+function fmtDate(iso: string | null) {
+  if (!iso) return "–";
+  return new Date(iso).toLocaleDateString("de-DE", {
+    timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit", year: "numeric",
+  });
+}
+
+export function SentEmailsTab({ userId, studentName }: { userId: string; studentName: string }) {
+  const [emails, setEmails] = useState<SentEmailRow[] | null>(null);
+  const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
+  const [visible, setVisible] = useState(PAGE);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [bodies, setBodies] = useState<Record<string, string | null>>({});
+  const [bodyError, setBodyError] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    setEmails(null);
+    setError("");
+    fetch(`/api/admin/sent-emails?userId=${encodeURIComponent(userId)}`)
+      .then(async (res) => {
+        const data = await res.json();
+        if (cancelled) return;
+        if (!res.ok) throw new Error(data.error || "Fehler beim Laden");
+        setEmails(data.emails || []);
+      })
+      .catch((e) => !cancelled && setError(e.message || "Fehler beim Laden"));
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
+
+  const stats = useMemo(() => computeSentEmailStats(emails || []), [emails]);
+  const filtered = useMemo(() => filterSentEmails(emails || [], search), [emails, search]);
+
+  useEffect(() => setVisible(PAGE), [search]);
+
+  async function toggleRow(id: string) {
+    if (openId === id) {
+      setOpenId(null);
+      return;
+    }
+    setOpenId(id);
+    if (id in bodies) return;
+    try {
+      const res = await fetch(`/api/admin/sent-emails?id=${encodeURIComponent(id)}`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Fehler beim Laden");
+      setBodies((b) => ({ ...b, [id]: data.email?.body_html ?? null }));
+    } catch (e) {
+      setBodyError((b) => ({ ...b, [id]: e instanceof Error ? e.message : "Fehler beim Laden" }));
+    }
+  }
+
+  const exportHref =
+    `/api/admin/sent-emails/export?userId=${encodeURIComponent(userId)}` +
+    `&name=${encodeURIComponent(studentName)}` +
+    (search.trim() ? `&q=${encodeURIComponent(search.trim())}` : "");
+
+  if (error) {
+    return <div className="p-3 rounded-xl text-sm bg-red-50 text-red-700 border border-red-100">{error}</div>;
+  }
+
+  if (!emails) {
+    return (
+      <div className="py-20 text-center">
+        <div className="w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full animate-spin mx-auto" />
+        <p className="text-sm text-gray-400 mt-3">Gesendete Mails werden geladen...</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* ── Kennzahlen ── */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <div className="text-center p-3 rounded-xl bg-blue-50">
+          <div className="text-xl font-bold text-blue-600">{stats.total.toLocaleString("de-DE")}</div>
+          <div className="text-[11px] text-gray-500 mt-0.5">Gesendet</div>
+        </div>
+        <div className="text-center p-3 rounded-xl bg-emerald-50">
+          <div className="text-xl font-bold text-emerald-600">{stats.uniqueRecipients.toLocaleString("de-DE")}</div>
+          <div className="text-[11px] text-gray-500 mt-0.5">Verschiedene Empfänger</div>
+        </div>
+        <div className="text-center p-3 rounded-xl bg-violet-50">
+          <div className="text-sm font-bold text-violet-600 py-1">
+            {stats.firstSentAt ? `${fmtDate(stats.firstSentAt)} – ${fmtDate(stats.lastSentAt)}` : "–"}
+          </div>
+          <div className="text-[11px] text-gray-500 mt-0.5">Zeitraum (erste bis letzte Mail)</div>
+        </div>
+      </div>
+
+      {/* ── Suche + Export ── */}
+      <div className="flex flex-col sm:flex-row gap-2">
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Suche nach Firma oder E-Mail..."
+          className="flex-1 px-3 py-2 text-sm rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400"
+        />
+        <a
+          href={exportHref}
+          download
+          aria-disabled={filtered.length === 0}
+          className={`flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-white rounded-xl shadow-sm transition-all ${
+            filtered.length === 0 ? "bg-gray-300 pointer-events-none" : "bg-green-600 hover:bg-green-700"
+          }`}
+        >
+          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3" />
+          </svg>
+          Als Excel exportieren
+        </a>
+      </div>
+      {search.trim() && (
+        <p className="text-xs text-gray-400">
+          {filtered.length.toLocaleString("de-DE")} von {emails.length.toLocaleString("de-DE")} Mails · Export enthält nur die Treffer
+        </p>
+      )}
+
+      {/* ── Liste ── */}
+      {filtered.length === 0 ? (
+        <div className="py-12 text-center text-sm text-gray-400">
+          {emails.length === 0 ? "Noch keine Mails gesendet." : "Keine Treffer für diese Suche."}
+        </div>
+      ) : (
+        <div className="rounded-xl border border-gray-100 overflow-hidden">
+          <table className="w-full text-sm table-fixed">
+            <thead className="bg-gray-50 text-[11px] uppercase tracking-wide text-gray-400">
+              <tr>
+                <th className="text-left font-medium px-3 py-2 w-32">Gesendet</th>
+                <th className="text-left font-medium px-3 py-2">Firma / E-Mail</th>
+                <th className="text-left font-medium px-3 py-2 hidden sm:table-cell">Betreff</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.slice(0, visible).map((m) => {
+                const open = openId === m.id;
+                return (
+                  <SentEmailRowView
+                    key={m.id}
+                    mail={m}
+                    open={open}
+                    onToggle={() => toggleRow(m.id)}
+                    body={bodies[m.id]}
+                    bodyLoaded={m.id in bodies}
+                    bodyError={bodyError[m.id]}
+                  />
+                );
+              })}
+            </tbody>
+          </table>
+          {filtered.length > visible && (
+            <button
+              onClick={() => setVisible((v) => v + PAGE)}
+              className="w-full py-2.5 text-sm text-blue-600 hover:bg-blue-50 border-t border-gray-100"
+            >
+              Weitere {Math.min(PAGE, filtered.length - visible)} anzeigen ({filtered.length - visible} übrig)
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SentEmailRowView({
+  mail,
+  open,
+  onToggle,
+  body,
+  bodyLoaded,
+  bodyError,
+}: {
+  mail: SentEmailRow;
+  open: boolean;
+  onToggle: () => void;
+  body: string | null | undefined;
+  bodyLoaded: boolean;
+  bodyError?: string;
+}) {
+  return (
+    <>
+      <tr
+        onClick={onToggle}
+        className={`border-t border-gray-100 cursor-pointer align-top ${open ? "bg-blue-50/60" : "hover:bg-gray-50"}`}
+      >
+        <td className="px-3 py-2 text-xs text-gray-500 whitespace-nowrap">{fmtDateTime(mail.sent_at)}</td>
+        <td className="px-3 py-2 min-w-0">
+          <div className="font-medium text-gray-800 truncate">{mail.company_name || "–"}</div>
+          <div className="text-xs text-gray-400 truncate">
+            {mail.recipient_name ? `${mail.recipient_name} · ` : ""}
+            {mail.recipient_email || "–"}
+          </div>
+          <div className="text-xs text-gray-500 truncate sm:hidden mt-0.5">{mail.subject || ""}</div>
+        </td>
+        <td className="px-3 py-2 text-gray-600 truncate hidden sm:table-cell">{mail.subject || "–"}</td>
+      </tr>
+      {open && (
+        <tr className="bg-blue-50/30">
+          <td colSpan={3} className="px-3 pb-3 pt-1">
+            {bodyError ? (
+              <p className="text-sm text-red-600 py-3">{bodyError}</p>
+            ) : !bodyLoaded ? (
+              <p className="text-sm text-gray-400 py-3">Mailtext wird geladen...</p>
+            ) : !body ? (
+              <p className="text-sm text-gray-400 py-3">Für diese Mail ist kein Text gespeichert.</p>
+            ) : (
+              <iframe
+                title={`Mail an ${mail.company_name || mail.recipient_email || ""}`}
+                sandbox=""
+                referrerPolicy="no-referrer"
+                srcDoc={body}
+                className="w-full h-[480px] rounded-lg border border-gray-200 bg-white"
+              />
+            )}
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
