@@ -1,11 +1,14 @@
 import { NextResponse } from "next/server";
 import ExcelJS from "exceljs";
 import { fetchSentEmails, getAdminSupabase, isUuid } from "@/lib/sent-emails-server";
-import { filterSentEmails } from "@/lib/sent-emails";
+import { applySentEmailFilters } from "@/lib/sent-emails";
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export const runtime = "nodejs";
 
-// GET ?userId=<uuid>&q=<search>&name=<student name> → .xlsx of sent mails
+// GET ?userId=<uuid>&q=<search>&unique=1&from=YYYY-MM-DD&to=YYYY-MM-DD&name=<student name>
+// → .xlsx of sent mails, filtered exactly like the admin tab
 export async function GET(request: Request) {
   const admin = await getAdminSupabase();
   if (!admin) return NextResponse.json({ error: "Nicht autorisiert" }, { status: 403 });
@@ -13,11 +16,16 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const userId = searchParams.get("userId");
   const q = searchParams.get("q") || "";
+  const unique = searchParams.get("unique") === "1";
+  const fromParam = searchParams.get("from") || "";
+  const toParam = searchParams.get("to") || "";
+  const from = DAY_RE.test(fromParam) ? fromParam : undefined;
+  const to = DAY_RE.test(toParam) ? toParam : undefined;
   const studentName = searchParams.get("name") || "student";
   if (!isUuid(userId)) return NextResponse.json({ error: "userId fehlt" }, { status: 400 });
 
   try {
-    const rows = filterSentEmails(await fetchSentEmails(admin, userId), q);
+    const rows = applySentEmailFilters(await fetchSentEmails(admin, userId), { q, unique, from, to });
 
     const wb = new ExcelJS.Workbook();
     wb.created = new Date();
@@ -28,9 +36,10 @@ export async function GET(request: Request) {
       { header: "Empfaenger", key: "recipient_name", width: 26 },
       { header: "E-Mail", key: "recipient_email", width: 36 },
       { header: "Betreff", key: "subject", width: 60 },
+      { header: "Mails an diese Firma", key: "mailsToCompany", width: 20 },
     ];
     ws.getRow(1).font = { bold: true };
-    ws.autoFilter = { from: "A1", to: "E1" };
+    ws.autoFilter = { from: "A1", to: "F1" };
 
     for (const r of rows) {
       ws.addRow({
@@ -40,6 +49,7 @@ export async function GET(request: Request) {
         recipient_name: r.recipient_name || "",
         recipient_email: r.recipient_email || "",
         subject: r.subject || "",
+        mailsToCompany: r.mailsToCompany,
       });
     }
 

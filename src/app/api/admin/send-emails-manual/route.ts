@@ -9,6 +9,7 @@ import { getGDriveThumbnailUrl } from "@/lib/utils/normalize";
 import { createCallTaskIfPhoneAvailable } from "@/lib/tasks/generator";
 import { getMatchingBereiche } from "@/lib/email/bereich-mapping";
 import { awardXP } from "@/lib/rewards/engine";
+import { getContactedCompanies } from "@/lib/email/contacted";
 
 function getDailyLimit(credCreatedAt: string): number {
   const daysSinceSetup = Math.floor(
@@ -76,13 +77,13 @@ export async function POST(request: Request) {
 
   const appPassword = decryptPassword(creds.encrypted_password);
 
-  // 5. Find companies not yet contacted
-  const { data: alreadySent } = await supabase
-    .from("email_send_log")
-    .select("recipient_email")
-    .eq("user_id", userId);
-
-  const sentEmails = new Set((alreadySent || []).map((e) => e.recipient_email.toLowerCase()));
+  // 5. Find companies not yet contacted (full history, by e-mail AND company name)
+  let contacted;
+  try {
+    contacted = await getContactedCompanies(supabase, userId);
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Versandhistorie nicht lesbar" }, { status: 500 });
+  }
 
   const studentZiel = student.Ziel?.trim();
   if (!studentZiel) {
@@ -106,7 +107,7 @@ export async function POST(request: Request) {
 
   // Filter assigned companies against already-sent emails
   const assignedFiltered = (assignedCompanies ?? []).filter(
-    (c) => c.email && !sentEmails.has(c.email.toLowerCase())
+    (c) => c.email && !contacted.has(c.email, c.firmenname)
   );
 
   let poolSource: typeof assignedFiltered = assignedFiltered;
@@ -142,19 +143,18 @@ export async function POST(request: Request) {
     console.log(`[manual-send] Global pool returned ${poolSource.length} via keywords: [${keywords.join(", ")}]`);
   }
 
-  console.log(`[manual-send] Pool size: ${poolSource.length}, already sent: ${sentEmails.size}`);
+  console.log(`[manual-send] Pool size: ${poolSource.length}, already sent: ${contacted.emails.size}`);
 
   const isValidEmail = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e);
 
-  const uniqueCompanies = new Map<string, typeof poolSource[0]>();
+  const targets: typeof poolSource = [];
   for (const c of poolSource) {
+    if (targets.length >= count) break;
     const email = c.email?.toLowerCase();
-    if (email && isValidEmail(email) && !sentEmails.has(email) && !uniqueCompanies.has(email)) {
-      uniqueCompanies.set(email, c);
-    }
+    if (!email || !isValidEmail(email) || contacted.has(email, c.firmenname)) continue;
+    contacted.add(email, c.firmenname); // same company only once per run
+    targets.push(c);
   }
-
-  const targets = Array.from(uniqueCompanies.values()).slice(0, count);
 
   if (targets.length === 0) {
     return NextResponse.json({

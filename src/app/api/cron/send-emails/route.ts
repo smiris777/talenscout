@@ -8,6 +8,7 @@ import { getGDriveThumbnailUrl } from "@/lib/utils/normalize";
 import { createCallTaskIfPhoneAvailable } from "@/lib/tasks/generator";
 import { getMatchingBereiche, getCleanZiel } from "@/lib/email/bereich-mapping";
 import { awardXP } from "@/lib/rewards/engine";
+import { getContactedCompanies } from "@/lib/email/contacted";
 
 export const runtime = "nodejs";
 
@@ -124,12 +125,8 @@ export async function GET(request: Request) {
       const appPassword = decryptPassword(creds.encrypted_password);
 
       // 5. Find companies not yet contacted by this student
-      const { data: alreadySent } = await supabase
-        .from("email_send_log")
-        .select("recipient_email")
-        .eq("user_id", student.user_id);
-
-      const sentEmails = new Set((alreadySent || []).map((e) => e.recipient_email.toLowerCase()));
+      //    (full history, by e-mail AND company name — throws → student skipped)
+      const contacted = await getContactedCompanies(supabase, student.user_id);
 
       // Get unique companies from bewerbungen matching student's field (bereich)
       const studentZiel = student.Ziel?.trim();
@@ -163,14 +160,13 @@ export async function GET(request: Request) {
         console.error("Companies query error:", companiesError.message);
       }
 
-      const uniqueCompanies = new Map<string, any>();
+      const targets: NonNullable<typeof companies> = [];
       for (const c of companies || []) {
-        if (c.email && !sentEmails.has(c.email.toLowerCase()) && !uniqueCompanies.has(c.email.toLowerCase())) {
-          uniqueCompanies.set(c.email.toLowerCase(), c);
-        }
+        if (targets.length >= toSend) break;
+        if (!c.email || contacted.has(c.email, c.firmenname)) continue;
+        contacted.add(c.email, c.firmenname); // same company only once per run
+        targets.push(c);
       }
-
-      const targets = Array.from(uniqueCompanies.values()).slice(0, toSend);
 
       // 6. Send emails
       for (const target of targets) {
